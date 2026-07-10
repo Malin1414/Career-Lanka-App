@@ -1,11 +1,13 @@
 import { initializeApp } from "firebase/app";
 import {
-  getAuth,
+  initializeAuth,
+  getReactNativePersistence,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged
 } from "firebase/auth";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   getFirestore, 
   collection, 
@@ -39,6 +41,11 @@ const firebaseConfig = {
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 
+// Initialize Firebase Auth with AsyncStorage persistence for React Native
+export const auth = initializeAuth(app, {
+  persistence: getReactNativePersistence(AsyncStorage)
+});
+
 // Initialize Firestore with settings to ensure it doesn't get stuck in offline mode
 export const db = initializeFirestore(app, {
   localCache: {
@@ -51,15 +58,13 @@ export const db = initializeFirestore(app, {
 // Force network connection on startup
 enableNetwork(db).catch(err => console.error("Failed to enable network:", err));
 
-export const auth = getAuth(app);
-
 /**
  * Robust Firebase Role-Based Authentication.
  * Integrates with Firebase Auth SDK and syncs with Firestore collection "usersCustom".
  */
 export const AuthManager = {
-  getCurrentSession(): UserSession | null {
-    const data = localStorage.getItem("careerpulse_session");
+  async getCurrentSession(): Promise<UserSession | null> {
+    const data = await AsyncStorage.getItem("careerpulse_session");
     if (!data) return null;
     try {
       return JSON.parse(data);
@@ -68,12 +73,12 @@ export const AuthManager = {
     }
   },
 
-  setSession(session: UserSession) {
-    localStorage.setItem("careerpulse_session", JSON.stringify(session));
+  async setSession(session: UserSession) {
+    await AsyncStorage.setItem("careerpulse_session", JSON.stringify(session));
   },
 
-  clearSession() {
-    localStorage.removeItem("careerpulse_session");
+  async clearSession() {
+    await AsyncStorage.removeItem("careerpulse_session");
   },
 
   async register(email: string, name: string, role: "student" | "recruiter", password: string): Promise<UserSession> {
@@ -124,7 +129,7 @@ export const AuthManager = {
     }
 
     const session: UserSession = { uid, email: cleanEmail, role, name };
-    this.setSession(session);
+    await this.setSession(session);
     return session;
   },
 
@@ -147,7 +152,7 @@ export const AuthManager = {
           role: userData.role,
           name: userData.name
         };
-        this.setSession(session);
+        await this.setSession(session);
         return session;
       }
       throw new Error("User profile not found in database.");
@@ -166,7 +171,7 @@ export const AuthManager = {
       if (demoUsers[cleanEmail] && password === "password123") {
         console.info("Offline Bypass Active: Logging in with local demo credentials.");
         const session = demoUsers[cleanEmail];
-        this.setSession(session);
+        await this.setSession(session);
         return session;
       }
 
@@ -180,7 +185,7 @@ export const AuthManager = {
 
   async logout() {
     await signOut(auth);
-    this.clearSession();
+    await this.clearSession();
   },
 
   /**
